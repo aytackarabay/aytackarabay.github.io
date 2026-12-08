@@ -1,0 +1,1123 @@
+---
+API: 3
+OpenSesame: 4.0.24
+Platform: nt
+---
+set width 1920
+set uniform_coordinates yes
+set title "Generic visual working memory | Color reproduction"
+set subject_parity even
+set subject_nr 0
+set start experiment
+set sound_sample_size -16
+set sound_freq 48000
+set sound_channels 2
+set sound_buf_size 1024
+set sampler_backend psycho
+set round_decimals 2
+set mouse_backend psycho
+set keyboard_backend psycho
+set height 1080
+set fullscreen no
+set form_clicks no
+set foreground white
+set font_underline no
+set font_size 18
+set font_italic False
+set font_family sans
+set font_bold False
+set experiment_path "C:\\Users\\karabaya\\Downloads"
+set disable_garbage_collection False
+set description "The main experiment item"
+set coordinates uniform
+set compensation 0
+set color_backend psycho
+set clock_backend psycho
+set canvas_backend psycho
+set background "#808080"
+
+define inline_script BreakBlock
+	set description "Executes Python code"
+	___run__
+	# Draw feedback only after the block has finished, using actual history.
+	# Canvas for the completed block's performance graph.
+	feedback_canvas = Canvas()
+	# True for practice (trialtype 0); False for experimental trials (1).
+	is_practice = var.trialtype == 0
+	# Text label identifying the current phase.
+	phase = 'Practice' if is_practice else 'Experimental'
+	# Display the current block number and total number of blocks.
+	block_title = f'Practice attempt {var.practice_attempt}' if is_practice else f'{phase} block {var.blockno} of {var.totalblocks}'
+	feedback_canvas.text(block_title, y=-305, font_size=28)
+	# Display the most recently completed block's mean absolute angular error (degrees).
+	current_mean = block_history[-1]
+	summary = 'No valid responses' if current_mean is None else f'Mean absolute color error: {current_mean:.1f} degrees'
+	feedback_canvas.text(summary + f'  ({var.block_valid_responses}/{var.number_trials_block} valid)', y=-255, font_size=22)
+	feedback_canvas.text('Lower values indicate better performance.', y=-215, font_size=17)
+	if is_practice:
+	    feedback_canvas.text(f'Practice goal: {var.practice_pass_error_deg} degrees or less, with every response completed.', y=-185, font_size=17)
+	# Graph boundaries in screen pixels, relative to screen center.
+	left, right, top, bottom = -410, 410, -155, 180
+	# Draw horizontal grid lines at 30 degree increments from 0 to 180.
+	for value in range(0,181,30):
+	    # Convert an angular error value to the corresponding vertical pixel coordinate.
+	    yy = bottom - (bottom-top)*value/180
+	    feedback_canvas.line(left, yy, right, yy, color='#B0B0B0')
+	    feedback_canvas.text(str(value), x=left-40, y=yy, font_size=14)
+	feedback_canvas.line(left, top, left, bottom, color='white')
+	feedback_canvas.line(left, bottom, right, bottom, color='white')
+	# Vertical coordinate of the 90 degree expected mean error under uniform guessing.
+	chance_y = bottom - (bottom-top)*90/180
+	feedback_canvas.line(left, chance_y, right, chance_y, color='#FFD080', penwidth=2)
+	feedback_canvas.text('Random guessing: 90 degrees', x=0, y=chance_y-15, font_size=14, color='#FFD080')
+	# Number of block positions shown on the horizontal axis.
+	slots = max(1, int(var.totalblocks))
+	# Horizontal spacing between block positions (pixels).
+	step = (right-left)/slots
+	# Label each block position, including blocks not yet completed.
+	for i in range(slots):
+	    # Horizontal center coordinate of the current block slot.
+	    xx = left + step*(i+.5)
+	    feedback_canvas.text(str(i+1), x=xx, y=bottom+22, font_size=14)
+	# Convert completed block mean errors to graph coordinates.
+	points = [None if v is None else (left+step*(i+.5), bottom-(bottom-top)*v/180) for i,v in enumerate(block_history)]
+	# Connect consecutive completed blocks with line segments.
+	for p0,p1 in zip(points,points[1:]):
+	    if p0 is not None and p1 is not None:
+	        feedback_canvas.line(*p0,*p1,color='#80E0FF',penwidth=3)
+	# Draw one marker for each completed block.
+	for point in points:
+	    if point is not None:
+	        feedback_canvas.circle(*point,5,color='#80E0FF',fill=True)
+	feedback_canvas.text('Practice attempt' if is_practice else 'Block number',y=bottom+56,font_size=17)
+	# Choose phase specific instructions; the final experimental block has no rest prompt.
+	if is_practice:
+	    if var.practice_passed:
+	        message = 'Practice goal reached. Well done! Press a key to continue.'
+	    else:
+	        message = 'You will repeat practice. Focus on the exact colors, not just their names.'
+	        feedback_canvas.text('Take a rest. Ask the researcher if you need help. Press a key when ready.', y=325, font_size=18)
+	elif var.blockno == var.totalblocks:
+	    message = 'Final block completed. Press a key to finish.'
+	else:
+	    message = 'Take a rest. Press a key when ready for the next block.'
+	feedback_canvas.text(message,y=290,font_size=18)
+	# Present the graph and wait for a new keypress.
+	feedback_canvas.show()
+	# Keyboard object used to collect the continuation response.
+	kb = keyboard()
+	# Discard previously buffered keypresses.
+	kb.flush()
+	kb.get_key()
+	__end__
+	set _prepare ""
+
+define inline_script CanvasCreate
+	set description "Executes Python code"
+	set _run ""
+	___prepare__
+	# Reusable display canvases. No external image files are required.
+	cnvs_fix = Canvas()
+	cnvs_fix.fixdot()
+	cnvs_empty = Canvas()
+	cnvs_feedbackpositive = Canvas()
+	cnvs_feedbackpositive += Text(':)')
+	cnvs_feedbacknegative = Canvas()
+	cnvs_feedbacknegative += Text(':(')
+	__end__
+
+define logger DataLogger
+	set description "Logs experimental data"
+	set auto_log yes
+
+define inline_script Demographics
+	set description "Executes Python code"
+	___run__
+	# Collect only the original demographic categories; no names or contact information.
+	# A numeric age in years and one option per category are required to continue.
+	var.age = ''
+	var.gender = 'no'
+	var.handedness = 'no'
+	def valid_demographics():
+	    try:
+	        age_years = int(var.age)
+	    except (ValueError, TypeError):
+	        return False
+	    return 1 <= age_years <= 120 and var.gender not in ('no', '') and var.handedness not in ('no', '')
+	def digits_only(ch):
+	    return ch in '0123456789'
+	# Centered form, with clear labels, generous spacing and one option per group.
+	form = Form(validator=valid_demographics, rows=[1,1,1,1,1,1], cols=[2,2,2,2,2],
+	            spacing=12, margins=(80,120,80,120), theme='gray')
+	form.set_widget(Label('Participant information'), (0,0), colspan=5)
+	form.set_widget(Label('Please complete the fields below before starting.'), (0,1), colspan=5)
+	form.set_widget(Label('Age in years'), (0,2))
+	form.set_widget(TextInput(stub='1 to 120', var='age', key_filter=digits_only, return_accepts=False), (1,2), colspan=4)
+	form.set_widget(Label('Gender'), (0,3))
+	for col, option in enumerate(('Woman', 'Man', 'Other', 'Prefer not to say'), start=1):
+	    form.set_widget(Checkbox(text=option, group='gender', var='gender'), (col,3))
+	form.set_widget(Label('Handedness'), (0,4))
+	for col, option in enumerate(('Right', 'Left', 'Mixed / both', 'Prefer not to say'), start=1):
+	    form.set_widget(Checkbox(text=option, group='handedness', var='handedness'), (col,4))
+	form.set_widget(Button(text='Continue'), (1,5), colspan=3)
+	form._exec()
+	var.age = int(var.age)  # Store age as an integer rather than a string.
+	# Ensure the mouse does not remain visible when fixation begins.
+	mouse(visible=False).show_cursor(False)
+	__end__
+	set _prepare ""
+
+define sketchpad EndExperiment
+	set duration keypress
+	set description "Displays stimuli"
+	draw textline center=1 color=white font_bold=no font_family=sans font_italic=no font_size=18 html=yes show_if=always text="The Experiment has finished. Thanks for your participation!" x=0 y=0 z_index=0
+
+define sequence ExperimentalBlockSequence
+	set flush_keyboard yes
+	set description "Runs a number of items in sequence"
+	run Experimentaltrials always
+	run BreakBlock always
+
+define loop ExperimentalBlocks
+	set source_file ""
+	set source table
+	set repeat 1
+	set order sequential
+	set description "Repeatedly runs another item"
+	set cycles 20
+	set continuous no
+	set break_if_on_first yes
+	set break_if False
+	setcycle 0 experimental_block 1
+	setcycle 1 experimental_block 2
+	setcycle 2 experimental_block 3
+	setcycle 3 experimental_block 4
+	setcycle 4 experimental_block 5
+	setcycle 5 experimental_block 6
+	setcycle 6 experimental_block 7
+	setcycle 7 experimental_block 8
+	setcycle 8 experimental_block 9
+	setcycle 9 experimental_block 10
+	setcycle 10 experimental_block 11
+	setcycle 11 experimental_block 12
+	setcycle 12 experimental_block 13
+	setcycle 13 experimental_block 14
+	setcycle 14 experimental_block 15
+	setcycle 15 experimental_block 16
+	setcycle 16 experimental_block 17
+	setcycle 17 experimental_block 18
+	setcycle 18 experimental_block 19
+	setcycle 19 experimental_block 20
+	run ExperimentalBlockSequence
+
+define loop Experimentaltrials
+	set source table
+	set repeat 5
+	set order random
+	set description "Repeatedly runs another item"
+	set cycles 4
+	set continuous no
+	set break_if_on_first yes
+	set break_if False
+	setcycle 0 set_size 2
+	setcycle 0 retention_interval 1000
+	setcycle 1 set_size 2
+	setcycle 1 retention_interval 5000
+	setcycle 2 set_size 4
+	setcycle 2 retention_interval 1000
+	setcycle 3 set_size 4
+	setcycle 3 retention_interval 5000
+	run TrialSequence
+
+define inline_script FixationStimuliPrep
+	set description "Executes Python code"
+	___run__
+	# Present fixation once for the base duration plus the randomized additional interval.
+	cnvs_fix.show()
+	clock.sleep(var.initial_fixation_ms + var.fixationduration)
+	# Timestamp returned when the memory array is presented, in milliseconds.
+	var.encoding_onset = MemCanvas.show()
+	# Wait for the requested encoding duration.
+	clock.sleep(var.stim_duration)
+	# Timestamp returned when the memory array is replaced by fixation.
+	var.encoding_offset = cnvs_fix.show()
+	# Wait for the requested retention interval before the response display.
+	clock.sleep(var.retention_interval)
+	__end__
+	___prepare__
+	# Number of memory items, read from the current randomization row.
+	var.set_size = int(var.set_size)
+	# Requested delay between memory offset and response onset, in milliseconds.
+	var.retention_interval = int(var.retention_interval)
+	# Select fixed encoding duration or duration proportional to set size.
+	if var.encoding_duration_mode == "fixed":
+	    # Encoding duration in milliseconds, identical for all set sizes.
+	    var.stim_duration = int(var.fixed_encoding_ms)
+	elif var.encoding_duration_mode == "scaled":
+	    # Encoding duration in milliseconds, calculated per item times set size.
+	    var.stim_duration = int(var.encoding_ms_per_item * var.set_size)
+	else:
+	    raise ValueError("encoding_duration_mode must be fixed or scaled")
+	# Reject nonpositive encoding or retention durations.
+	if var.stim_duration <= 0 or var.retention_interval <= 0:
+	    raise ValueError("Display durations must be positive")
+	# Ensure at least one item and no more than available spatial placeholders.
+	if not 1 <= var.set_size <= var.NumberOfPlaceHolders:
+	    raise ValueError("Set size must be between 1 and the number of placeholders")
+	# Read the actual expanded randomization table to support edited rows/repetitions.
+	active_loop = items['practicetrials' if var.trialtype == 0 else 'Experimentaltrials']
+	var.number_trials_block = len(active_loop.live_dm)
+	var.totalblocks = var.practice_attempt if var.trialtype == 0 else len(items['ExperimentalBlocks'].live_dm)
+	# Increment the trial counter within the current phase.
+	var.trialnumber += 1
+	# Trial position within the current block, starting at 1.
+	var.trial_in_block = (var.trialnumber - 1) % var.number_trials_block + 1
+	# Block number within the current phase, starting at 1.
+	var.blockno = (var.trialnumber - 1) // var.number_trials_block + 1
+	# Random response wheel rotation in integer degrees from 0 to 359.
+	var.CircRot = stim_rng.randrange(360)
+	# Random additional fixation duration in milliseconds, within the configured bounds.
+	var.fixationduration = stim_rng.randint(var.fixation_jitter_min_ms, var.fixation_jitter_max_ms)
+	# Optional columns are read without overwriting the randomization table.
+	# Sample item angles with optional constraints; the first angle is the target.
+	angles, sampling_settings = sample_memory_colors(var.set_size)
+	# Save the effective sampling settings for the data logger.
+	for name, value in sampling_settings.items():
+	    setattr(var, name, value)
+	# Absolute circular distance from target to each nontarget, in degrees; separated by
+	# semicolons.
+	var.actual_target_distances = ';'.join(str(abs(signed_angle_difference(a, angles[0]))) for a in angles[1:])
+	# Signed circular distance from target to each nontarget, in degrees; separated by
+	# semicolons.
+	var.actual_signed_target_distances = ';'.join(str(signed_angle_difference(a, angles[0])) for a in angles[1:])
+	# Smallest absolute circular distance across all pairs of memory items.
+	var.actual_minimum_color_distance = min((abs(signed_angle_difference(a,b)) for i,a in enumerate(angles) for b in angles[i+1:]), default='NA')
+	# Optionally rotate the spatial layout independently on every trial.
+	if var.randomize_spatial_rotation:
+	    var.rand_phi = stim_rng.randrange(360)
+	# Spatial centers; keep the original y-axis convention from the earlier experiment.
+	C1_Positions = xy_circle(n=var.NumberOfPlaceHolders, rho=var.circleradious, phi0=var.rand_phi)
+	# Sample distinct placeholder indices without replacement; first index is the target.
+	locations = stim_rng.sample(range(var.NumberOfPlaceHolders), var.set_size)
+	# Convert each sampled angle into the corresponding RGB hex string.
+	colors = [rgb_for_angle(a) for a in angles]
+	# Target color angle in degrees.
+	var.targetAngle = angles[0]
+	# Target placeholder index, starting at 0.
+	var.TargetCircLoc = locations[0]
+	# Target color as an RGB hex string.
+	var.TargetColorRGB = colors[0]
+	# Log each potential item separately, with NA for absent items. Item 1 is the target.
+	# All item angles, coordinates and colors are also logged as semicolon-separated lists.
+	for i in range(var.NumberOfPlaceHolders):
+	    prefix = 'item' + str(i+1)
+	    present = i < len(angles)
+	    setattr(var, prefix + '_angle', angles[i] if present else 'NA')
+	    setattr(var, prefix + '_location', locations[i] if present else 'NA')
+	    setattr(var, prefix + '_rgb', colors[i] if present else 'NA')
+	    setattr(var, prefix + '_x', C1_Positions[locations[i]][0] if present else 'NA')
+	    setattr(var, prefix + '_y', -C1_Positions[locations[i]][1] if present else 'NA')
+	# Lists preserve item ordering, including the target as the first item.
+	var.item_angles = ';'.join(str(a) for a in angles)
+	var.item_locations = ';'.join(str(i) for i in locations)
+	var.item_colors_rgb = ';'.join(colors)
+	# Read target screen position from the spatial layout.
+	var.target_x, target_y_original = C1_Positions[var.TargetCircLoc]
+	# Invert the original y coordinate to match canvas drawing coordinates.
+	var.target_y = -target_y_original
+	# All nontarget color angles as a semicolon separated string.
+	var.nonTargetAngles = ';'.join(str(a) for a in angles[1:])
+	# All nontarget placeholder indices as a semicolon separated string.
+	var.nonTargetLocations = ';'.join(str(a) for a in locations[1:])
+	# All nontarget RGB hex values as a semicolon separated string.
+	var.nonTargetColorsRGB = ';'.join(colors[1:])
+	# Canvas for the memory array.
+	MemCanvas = Canvas()
+	MemCanvas.fixdot()
+	# Dictionary mapping occupied placeholder indices to their stimulus colors.
+	color_by_location = dict(zip(locations, colors))
+	# Draw all placeholders; unoccupied positions are dark grey.
+	for i,(x,y) in enumerate(C1_Positions):
+	    MemCanvas += Circle(x, -y, var.circRad,
+	                        color=color_by_location.get(i, var.placeholder_color), fill=True)
+	__end__
+
+define inline_script GuidedTutorial
+	set description "Interactive tutorial with repeated comprehension and color matching checks"
+	___run__
+	# Interactive tutorial. This runs before the formal practice loop, without logging
+	# tutorial trials or changing the practice / experimental trial counters.
+	# Use the same color lookup, placeholder geometry, wheel and angle mapping as the task.
+	# A separate random generator prevents tutorial retries from changing the main stimulus stream.
+	import textwrap
+	
+	def run_guided_tutorial():
+	    if not var.tutorial_enabled:
+	        return
+	    tutorial_rng = random.Random(var.stimulus_seed + 1)
+	    matching_errors = []  # Angular errors from every visible matching attempt.
+	    memory_errors = []  # Angular errors from every delayed reproduction attempt.
+	    tutorial_kb = keyboard()
+	    # Spatial centers, in the same screen coordinate system as the real trial.
+	    positions = [(x, -y) for x, y in xy_circle(n=var.NumberOfPlaceHolders,
+	                   rho=var.circleradious, phi0=var.rand_phi)]
+	
+	    def lines(canvas, text, y, size=23, width=72, spacing=36):
+	        # Wrap each paragraph explicitly so instructions fit without HTML.
+	        for paragraph in text.split('\n'):
+	            for line in textwrap.wrap(paragraph, width=width) or ['']:
+	                canvas.text(line, y=y, font_size=size)
+	                y += spacing
+	        return y
+	
+	    def page(title, text, illustration=None):
+	        # Wait for an intentional space press after displaying the instructions.
+	        c = Canvas()
+	        c.text(title, y=-340, font_size=32)
+	        lines(c, text, -260, size=25, spacing=40)
+	        if illustration is not None:
+	            illustration(c)
+	        c.text('Press SPACE to continue', y=365, font_size=20, color='#E0E0E0')
+	        c.show()
+	        tutorial_kb.flush()
+	        tutorial_kb.get_key(keylist=['space'])
+	
+	    def quiz(title, question, first, second, correct, explanation):
+	        # Wrong answers receive corrective feedback and repeat the same question.
+	        while True:
+	            c = Canvas()
+	            c.text(title, y=-320, font_size=32)
+	            lines(c, question, -220, size=26, spacing=42)
+	            lines(c, '1. ' + first, -70, size=24, spacing=34)
+	            lines(c, '2. ' + second, 70, size=24, spacing=34)
+	            c.text('Press 1 or 2 on your keyboard', y=310, font_size=20)
+	            c.show()
+	            tutorial_kb.flush()
+	            key, _ = tutorial_kb.get_key(keylist=['1', '2'])
+	            if str(key) == str(correct):
+	                page('Correct!', explanation)
+	                return
+	            var.tutorial_quiz_errors += 1
+	            page('Try that again', explanation + '\nYou will now answer the question again.')
+	
+	    def draw_array(canvas, assigned, target=None, preview=False):
+	        # Draw exactly the same circles and white probe outline as the real task.
+	        for i, (x, y) in enumerate(positions):
+	            if preview and i == target:
+	                canvas['preview'] = Circle(x, y, var.circRad,
+	                                           color=var.placeholder_color, fill=True)
+	                canvas['probe_outline'] = Circle(x, y, var.circRad+2,
+	                                                 color='white', fill=False, penwidth=2)
+	            else:
+	                canvas += Circle(x, y, var.circRad,
+	                                 color=assigned.get(i, var.placeholder_color), fill=True)
+	        canvas.fixdot()
+	
+	    def tutorial_response_canvas(target, angle, rotation, visible_reference=False):
+	        # Prepare the wheel before polling. Mouse creation is deliberately in RUN.
+	        c = Canvas()
+	        c['colorwheel'] = Image(wheel_path(rotation))
+	        draw_array(c, {}, target, preview=True)
+	        c.text('Move the mouse on the wheel. Left click to confirm.',
+	               y=var.wheel_outer_radius+55, font_size=20)
+	        if visible_reference:
+	            # Reference remains visible for learning the mouse controls only.
+	            ref_x = var.wheel_outer_radius + 140
+	            c.text('Match this exact color', x=ref_x, y=-65, font_size=19)
+	            c += Circle(ref_x, 0, var.circRad, color=rgb_for_angle(angle), fill=True)
+	            c.text('Watch the outlined circle change color',
+	                   y=-(var.wheel_outer_radius+50), font_size=20)
+	        else:
+	            c.text('Which color was in the outlined circle?',
+	                   y=-(var.wheel_outer_radius+50), font_size=20)
+	        return c
+	
+	    def get_color(c, rotation):
+	        # This helper is called exclusively from the tutorial's run phase.
+	        # Use the actual click coordinates, and keep cursor visibility stable.
+	        m = mouse(timeout=var.mouse_poll_ms, visible=True, buttonlist=[1])
+	        m.set_pos(pos=(0, 0))
+	        m.show_cursor(True)
+	        m.flush()
+	        onset = c.show()
+	        last_index = None
+	        try:
+	            while True:
+	                (x, y), _ = m.get_pos()
+	                if inside_wheel(x, y):
+	                    idx = color_index(wheel_angle(x, y, rotation))
+	                    if idx != last_index:
+	                        c['preview'].color = color_lookup[idx]
+	                        c.show()
+	                        last_index = idx
+	                button, position, timestamp = m.get_click(timeout=var.mouse_poll_ms, visible=True)
+	                if button is None or position is None or timestamp < onset:
+	                    continue
+	                if inside_wheel(*position):
+	                    return wheel_angle(*position, rotation)
+	        finally:
+	            m.show_cursor(False)
+	
+	    def comparison(title, angle, response, passed, advice):
+	        # Show the correct color beside the participant's chosen color.
+	        c = Canvas()
+	        c.text(title, y=-320, font_size=32)
+	        c.text('Original color', x=-160, y=-140, font_size=25)
+	        c.text('Your response', x=160, y=-140, font_size=25)
+	        c += Circle(-160, -60, 48, color=rgb_for_angle(angle), fill=True)
+	        c += Circle(160, -60, 48, color=rgb_for_angle(response), fill=True)
+	        c.text('Good match!' if passed else 'Let us try this step again.', y=55, font_size=27)
+	        lines(c, advice, 125, size=23, spacing=35)
+	        c.text('Press SPACE to continue', y=365, font_size=20)
+	        c.show()
+	        tutorial_kb.flush()
+	        tutorial_kb.get_key(keylist=['space'])
+	
+	    def matching_step(angle, rotation):
+	        # Repeat visible matching until the participant can operate the wheel accurately.
+	        target = tutorial_rng.randrange(len(positions))
+	        while True:
+	            c = tutorial_response_canvas(target, angle, rotation, visible_reference=True)
+	            response = get_color(c, rotation)
+	            error = abs(signed_angle_difference(response, angle))
+	            matching_errors.append(error)
+	            var.tutorial_matching_attempts += 1
+	            passed = error <= var.tutorial_match_error_deg
+	            comparison('Color matching', angle, response, passed,
+	                       'Move slowly along the wheel until the outlined circle matches the example. Then left click.')
+	            if passed:
+	                return
+	
+	    def memory_step(n, encoding_ms, delay_ms):
+	        # Use easily distinguishable colors for teaching. Actual practice uses the
+	        # unchanged randomization table and the normal color sampling function.
+	        while True:
+	            # Choose distinct locations and spread the tutorial colors around the palette.
+	            occupied = tutorial_rng.sample(range(len(positions)), n)
+	            base = tutorial_rng.randrange(360)
+	            angles_demo = [(base + round(i*360/n)) % 360 for i in range(n)]
+	            tutorial_rng.shuffle(angles_demo)
+	            target = tutorial_rng.choice(occupied)
+	            angle = angles_demo[occupied.index(target)]
+	            rotation = tutorial_rng.randrange(360)
+	            memory_canvas = Canvas()
+	            draw_array(memory_canvas, dict(zip(occupied, map(rgb_for_angle, angles_demo))))
+	            # Prepare the response canvas before presenting the timed memory display.
+	            response_canvas = tutorial_response_canvas(target, angle, rotation)
+	            cnvs_fix.show()
+	            clock.sleep(var.initial_fixation_ms)
+	            memory_canvas.show()
+	            clock.sleep(encoding_ms)
+	            cnvs_fix.show()
+	            clock.sleep(delay_ms)
+	            response = get_color(response_canvas, rotation)
+	            error = abs(signed_angle_difference(response, angle))
+	            memory_errors.append(error)
+	            var.tutorial_memory_attempts += 1
+	            passed = error <= var.tutorial_memory_error_deg
+	            comparison('Memory exercise', angle, response, passed,
+	                       'Remember each color together with its location. Choose the color from the outlined location only.')
+	            if passed:
+	                return
+	
+	    # Stage 1: Introduce precise color memory, rather than merely remembering a color name.
+	    example = tutorial_rng.randrange(360)
+	    def color_examples(c):
+	        for x, offset in [(-150, 0), (0, 12), (150, 30)]:
+	            c += Circle(x, 80, 48, color=rgb_for_angle(example+offset), fill=True)
+	    page('1 / 6   Remember the exact color',
+	         'In this task you will see colored circles. Similar colors can be slightly different. '
+	         'Try to remember the exact shade, not just the color name. Look at the three examples below.', color_examples)
+	    quiz('Check your understanding', 'What should you remember?',
+	         'The exact shade of each color', 'Only its general color name', 1,
+	         'Remember the exact shade. Two colors with the same name may look slightly different.')
+	
+	    # Stage 2: Learn the continuous response wheel while the reference is still visible.
+	    page('2 / 6   Learn the color wheel',
+	         'A wheel shows all possible colors. Move your mouse onto the colored ring. '
+	         'The outlined circle changes color as you move. Match the example shown on the right. '
+	         'When the colors match, left click on the ring. There is no need to rush.')
+	    rotation = tutorial_rng.randrange(360)
+	    matching_step(example, rotation)
+	    page('The wheel rotates',
+	         'The wheel is rotated for every trial. The same color can appear in a different position. '
+	         'Look at the actual color, not where it was last time. Now match the SAME color again on a rotated wheel.')
+	    matching_step(example, (rotation + 120) % 360)
+	    quiz('Check your understanding', 'The color wheel has rotated. What should you do?',
+	         'Click the same position as last time', 'Find the color that matches, wherever it is', 2,
+	         'The position of a color changes. Always choose by color, not by wheel position.')
+	
+	    # Stage 3: A single color, with an intentionally generous encoding duration.
+	    page('3 / 6   Remember one color',
+	         'Look at the center cross. A colored circle will appear briefly and then disappear. '
+	         'Keep the exact shade in mind during the blank interval. When the wheel appears, reproduce that shade. '
+	         'There will no longer be an example to look at.')
+	    memory_step(1, 1000, 1000)
+	
+	    # Stage 4: Multiple colors and a spatial probe, with no advance indication of the target.
+	    def probe_example(c):
+	        c += Circle(-100, 85, 36, color=var.placeholder_color, fill=True)
+	        c += Circle(100, 85, 36, color=var.placeholder_color, fill=True)
+	        c += Circle(100, 85, 39, color='white', fill=False, penwidth=3)
+	        c.text('Not tested', x=-100, y=160, font_size=19)
+	        c.text('Tested', x=100, y=160, font_size=19)
+	    page('4 / 6   Remember colors and locations',
+	         'Now two colored circles will appear together. Remember both colors and where they were. '
+	         'You will not know which circle will be tested until the wheel appears. '
+	         'The white outline tells you which location to report.', probe_example)
+	    quiz('Check your understanding', 'Two colors were shown. The right circle is outlined. Which color should you report?',
+	         'The color that was in the right circle', 'Any color I remember', 1,
+	         'Report only the color that was in the outlined location. Remember all colors because any location may be tested.')
+	    memory_step(2, 1000, 1000)
+	
+	    # Stage 5: Representative task timing. Use current encoding settings and set sizes.
+	    def real_encoding(n):
+	        return int(var.fixed_encoding_ms if var.encoding_duration_mode == 'fixed'
+	                   else var.encoding_ms_per_item * n)
+	    page('5 / 6   Try the real task speed',
+	         'The circles will now appear for a much shorter time. Keep looking at the center cross. '
+	         'Try to remember all of the colors and their locations. First you will try two circles. '
+	         'Then you will try up to four circles.')
+	    if len(positions) >= 2:
+	        memory_step(2, real_encoding(2), 1000)
+	    if len(positions) >= 4:
+	        page('Four colors', 'This time four colors will appear together. Remember all four. '
+	             'Wait while the colors are gone. Report only the color from the outlined location.')
+	        memory_step(4, real_encoding(4), 5000)
+	    quiz('Check your understanding', 'What should you do while the colors are gone?',
+	         'Forget the colors and wait for the wheel', 'Keep the colors and their locations in mind', 2,
+	         'Keep the colors in mind until the response wheel appears. The waiting time may be short or long.')
+	    quiz('Check your understanding', 'If you are unsure of the exact color, what should you do?',
+	         'Choose the closest color you remember', 'Wait without making a response', 1,
+	         'Always give your best estimate, even if you are unsure. Left click on the wheel to confirm it.')
+	
+	    # Stage 6: Explain the formal practice gate and subsequent experimental blocks.
+	    page('6 / 6   You are ready for practice',
+	         'You have completed all tutorial steps. In practice, remember every color and its location. '
+	         'Choose the closest color for the outlined circle. The wheel rotates on each trial. '
+	         'You will see a performance graph after each practice block. If needed, you will repeat practice. '
+	         'Ask the researcher if anything is unclear.')
+	    # Log summary only, on subsequent practice and experimental rows; no tutorial trials in the main data.
+	    var.tutorial_matching_errors = ';'.join(f'{v:.4f}' for v in matching_errors)
+	    var.tutorial_memory_errors = ';'.join(f'{v:.4f}' for v in memory_errors)
+	    var.tutorial_completed = 1
+	
+	run_guided_tutorial()
+	__end__
+	set _prepare ""
+
+define sequence PracticeBlockSequence
+	set flush_keyboard yes
+	set description "One complete practice attempt and its feedback"
+	run practicetrials always
+	run BreakBlock always
+
+define sketchpad PracticeTrialsStart
+	set duration keypress
+	set description "Displays stimuli"
+	draw textline center=1 color=white font_bold=no font_family=sans font_italic=no font_size=18 html=yes show_if=always text="You will now practice the full task.<br /><br />Remember every colored circle and its location. When the wheel appears, reproduce the color at the outlined location. Move the mouse on the wheel and left click to confirm.<br /><br />After each practice block you will see a performance graph. If more practice is needed, you will repeat the block.<br /><br />Press a key to begin practice." x=0 y=0 z_index=0
+
+define inline_script RepeatPractice
+	set description "Repeat practice until the block meets the accuracy criterion"
+	___run__
+	# Repeat entire randomized practice blocks until the most recent block passes.
+	# items.execute prepares and runs the named OpenSesame item on each invocation.
+	# Practice trial numbers and attempt history are cumulative; each block starts fresh.
+	while not var.practice_passed:
+	    var.practice_attempt += 1
+	    # Clear only current block errors, not the history of previous attempts.
+	    block_errors.clear()
+	    # All practice trials use the existing table and the real experimental trial sequence.
+	    items.execute('PracticeBlockSequence')  # Run the loop and show its feedback graph.
+	# Only a passing block can reach VariableReset and the experimental phase.
+	__end__
+	set _prepare ""
+
+define inline_script ResponseCollection
+	set description "Executes Python code"
+	___run__
+	# Initialize the mouse IN RUN, not prepare. The 20 ms default is a polling timeout.
+	# Accept left clicks only and keep cursor visible on every get_click call.
+	my_mouse = mouse(timeout=var.mouse_poll_ms, visible=True, buttonlist=[1])
+	my_mouse.set_pos(pos=(0, 0))
+	my_mouse.show_cursor(True)
+	my_mouse.flush()
+	# Display the wheel immediately and use the returned timestamp as the RT reference.
+	var.probe_onset = ResponseCanvas_trial.show()
+	var.actual_encoding_duration = var.encoding_offset - var.encoding_onset
+	var.actual_retention_interval = var.probe_onset - var.encoding_offset
+	# Initialize every response field to NA to avoid carrying previous trial values forward.
+	for name in ('RespAngleNoRot', 'RespAngle', 'RespColorIndex', 'RespColorRGB', 'RespRT',
+	             'response_x', 'response_y', 'response_timestamp', 'signed_error', 'RespError',
+	             'direction_to_nonTarget', 'biasBinary', 'biasContinuous'):
+	    setattr(var, name, 'NA')
+	var.response_valid = 0  # 1 if a valid click is collected.
+	var.response_status = 'timeout'  # Updated to 'accepted' when a valid click occurs.
+	last_color_index = None  # Last displayed palette index; redraw only when color changes.
+	# Deadline zero means unlimited. A positive deadline is relative to probe onset.
+	deadline = None if var.response_timeout_ms == 0 else var.probe_onset + var.response_timeout_ms
+	try:
+	    while deadline is None or clock.time() < deadline:
+	        # Preview only while the cursor is inside the visible wheel annulus.
+	        (x, y), position_time = my_mouse.get_pos()
+	        if inside_wheel(x, y):
+	            idx = color_index(wheel_angle(x, y, var.CircRot))
+	            if idx != last_color_index:
+	                # Change only the named circle, rather than copying or rebuilding the canvas.
+	                ResponseCanvas_trial['preview'].color = color_lookup[idx]
+	                ResponseCanvas_trial.show()
+	                last_color_index = idx
+	        # Bound each polling call by the remaining trial time if a deadline is configured.
+	        poll = var.mouse_poll_ms if deadline is None else min(var.mouse_poll_ms, max(1, int(deadline-clock.time())))
+	        button, mouseposition, timestamp = my_mouse.get_click(timeout=poll, visible=True)
+	        if button is None or mouseposition is None:
+	            continue
+	        if deadline is not None and timestamp > deadline:
+	            break
+	        # Validate actual click coordinates, not the earlier hover coordinates.
+	        x1, y1 = mouseposition
+	        if not inside_wheel(x1, y1) or timestamp < var.probe_onset:
+	            continue
+	        var.response_x, var.response_y = x1, y1
+	        var.RespAngleNoRot = math.degrees(math.atan2(x1, y1)) % 360
+	        # Preserve the continuous angle for analysis and the exact palette index for RGB.
+	        var.RespAngle = wheel_angle(x1, y1, var.CircRot)
+	        var.RespColorIndex = color_index(var.RespAngle)
+	        var.RespColorRGB = color_lookup[var.RespColorIndex]
+	        var.response_timestamp = timestamp
+	        var.RespRT = timestamp - var.probe_onset
+	        var.response_valid = 1
+	        var.response_status = 'accepted'
+	        break
+	finally:
+	    # Always hide the cursor before the following displays.
+	    my_mouse.show_cursor(False)
+	# Signed and absolute circular error, in degrees; missing responses remain NA.
+	if var.response_valid:
+	    var.signed_error = signed_angle_difference(var.RespAngle, var.targetAngle)
+	    var.RespError = abs(var.signed_error)
+	    block_errors.append(var.RespError)
+	    # Directional bias is defined only for one nontarget; positive means repulsion.
+	    if var.set_size == 2:
+	        var.direction_to_nonTarget = signed_angle_difference(angles[1], var.targetAngle)
+	        if var.direction_to_nonTarget not in (0, -180) and var.signed_error != -180:
+	            prod = var.signed_error * var.direction_to_nonTarget
+	            var.biasBinary = -1 if prod > 0 else (1 if prod < 0 else 0)
+	            var.biasContinuous = var.biasBinary * var.RespError
+	# Keep the postresponse and intertrial timing consistent even without feedback.
+	cnvs_empty.show()
+	clock.sleep(var.postresponse_blank_ms)
+	show_feedback = var.practice_trial_feedback if var.trialtype == 0 else var.experimental_trial_feedback
+	if show_feedback and var.response_valid:
+	    (cnvs_feedbackpositive if var.RespError < var.feedback_threshold else cnvs_feedbacknegative).show()
+	else:
+	    cnvs_empty.show()
+	clock.sleep(var.trial_feedback_ms)
+	cnvs_empty.show()
+	clock.sleep(var.intertrial_interval_ms)
+	__end__
+	___prepare__
+	# Trial-specific response canvas, prepared before encoding begins.
+	ResponseCanvas_trial = Canvas()
+	ResponseCanvas_trial.text('Move around the wheel to adjust the color', y=-(var.wheel_outer_radius+48), font_size=20)
+	ResponseCanvas_trial.text('Left click to confirm your response', y=var.wheel_outer_radius+48, font_size=20)
+	ResponseCanvas_trial.fixdot()
+	# Draw the generated image at its native resolution; no scaling or backend rotation.
+	ResponseCanvas_trial['colorwheel'] = Image(wheel_path(var.CircRot))
+	# Draw placeholders, including a named filled circle at the probed location.
+	# The outline remains visible even when the preview color changes.
+	for i, (x, y) in enumerate(C1_Positions):
+	    if i == var.TargetCircLoc:
+	        ResponseCanvas_trial['preview'] = Circle(x, -y, var.circRad, color=var.placeholder_color, fill=True)
+	        ResponseCanvas_trial['probe_outline'] = Circle(x, -y, var.circRad+2, color='white', fill=False, penwidth=2)
+	    else:
+	        ResponseCanvas_trial += Circle(x, -y, var.circRad, color=var.placeholder_color, fill=True)
+	__end__
+
+define sketchpad StartExperimentalTrials
+	set duration keypress
+	set description "Displays stimuli"
+	draw textline center=1 color=white font_bold=no font_family=sans font_italic=no font_size=18 html=yes show_if=always text="Practice is complete. The experimental trials will now begin. You will receive performance feedback after each block.<br /><br />Press a key to continue. " x=0 y=0 z_index=0
+
+define sequence TrialSequence
+	set flush_keyboard yes
+	set description "Runs a number of items in sequence"
+	run FixationStimuliPrep always
+	run ResponseCollection always
+	run blockfeedback always
+	run DataLogger always
+
+define inline_script VariableReset
+	set description "Executes Python code"
+	___run__
+	# Start experimental trials with clean phase-specific counters and feedback.
+	# Prevent practice-only optional columns from leaking into the experimental phase.
+	for name in optional_color_columns:
+	    setattr(var, name, 'NA')
+	var.trialtype = 1  # Experimental phase.
+	var.trialnumber = 0
+	var.blockno = 1
+	var.trial_in_block = 0
+	block_errors.clear()
+	block_history.clear()
+	var.block_mean_absolute_error = 'NA'
+	var.block_performance_score = 'NA'
+	var.block_valid_responses = 'NA'
+	__end__
+	set _prepare ""
+
+define inline_script Variables
+	set description "Executes Python code"
+	set _run ""
+	___prepare__
+	# All experiment settings are defined here; the loop tables define trial conditions.
+	import math
+	import random
+	import os
+	import tempfile
+	import numpy as np
+	from PIL import Image as PILImage
+	from colormath import color_objects, color_conversions
+	# Version written to each trial's data row.
+	var.experiment_version = '6.0'
+	# Seed for stimulus sampling only; None generates a new seed for each session.
+	configured_seed = None
+	var.stimulus_seed = random.SystemRandom().randrange(1, 2**31) if configured_seed is None else int(configured_seed)
+	stim_rng = random.Random(var.stimulus_seed)
+	# Encoding mode: 'fixed' or 'scaled' (milliseconds per memory item).
+	var.encoding_duration_mode = 'scaled'
+	var.fixed_encoding_ms = 250  # Same encoding duration for all set sizes, ms.
+	var.encoding_ms_per_item = 100  # In scaled mode, set size 2 = 200 ms; 4 = 400 ms.
+	var.initial_fixation_ms = 500  # Initial fixation duration, ms.
+	var.fixation_jitter_min_ms = 0  # Lower bound for additional fixation, ms.
+	var.fixation_jitter_max_ms = 500  # Upper bound for additional fixation, ms.
+	var.postresponse_blank_ms = 245  # Blank period after response, ms.
+	var.trial_feedback_ms = 245  # Trial feedback duration, ms.
+	var.intertrial_interval_ms = 995  # Final blank interval, ms.
+	var.mouse_poll_ms = 20  # Click polling timeout, ms; not the total response deadline.
+	var.response_timeout_ms = 0  # 0 = unlimited; positive value = response deadline in ms.
+	# Optional loop columns in degrees; missing, empty, NA or random means unconstrained.
+	# fixed_target_distance: one exact distance for item 2, or a semicolon-separated
+	# list of distances for all nontargets. min/max_target_distance bound every
+	# nontarget; minimum_color_distance bounds every pair of items.
+	optional_color_columns = ('fixed_target_distance', 'min_target_distance',
+	                          'max_target_distance', 'minimum_color_distance')
+	for name in optional_color_columns:
+	    setattr(var, name, 'NA')
+	# Feedback settings. 1 = show; 0 = hide individual trial feedback.
+	var.practice_trial_feedback = 1
+	var.experimental_trial_feedback = 1
+	var.feedback_threshold = 40  # Absolute angular error below which feedback is positive.
+	# Practice must meet this mean absolute angular error criterion (degrees).
+	# A block passes at or below the threshold and must have all responses valid.
+	var.practice_pass_error_deg = 45
+	# Tutorial matching accuracy criterion, in degrees, with the reference visible.
+	var.tutorial_match_error_deg = 20
+	# Tutorial delayed reproduction criterion, in degrees; intentionally more lenient
+	# than the formal block criterion because each tutorial exercise is a single trial.
+	var.tutorial_memory_error_deg = 60
+	# The tutorial can be disabled for piloting; keep it enabled for data collection.
+	var.tutorial_enabled = 1
+	# Tutorial attempts and errors are separate from practice and experimental trials.
+	var.tutorial_completed = 0
+	var.tutorial_quiz_errors = 0
+	var.tutorial_matching_attempts = 0
+	var.tutorial_memory_attempts = 0
+	var.tutorial_matching_errors = 'NA'
+	var.tutorial_memory_errors = 'NA'
+	# Practice attempt counter and pass flag; updated before each block / at its end.
+	var.practice_attempt = 0
+	var.practice_passed = 0
+	var.practice_final_mean_error = 'NA'
+	var.practice_block_history = 'NA'
+	if not 0 <= var.practice_pass_error_deg <= 180:
+	    raise ValueError('Invalid practice error threshold')
+	if not 0 <= var.tutorial_match_error_deg <= 180 or not 0 <= var.tutorial_memory_error_deg <= 180:
+	    raise ValueError('Invalid tutorial error threshold')
+	# Spatial geometry in pixels. A set size of 1 through 8 is supported by default.
+	var.circRad = 25  # Radius of each memory item.
+	var.circleradious = 100  # Eccentricity of each placeholder center.
+	var.NumberOfPlaceHolders = 8  # Total possible item locations.
+	var.randomize_spatial_rotation = 0  # 0 = once per session; 1 = every trial.
+	var.rand_phi = stim_rng.randrange(360)  # Angular offset of the spatial array, degrees.
+	var.wheel_inner_radius = 150  # Inner visible and clickable radius, pixels.
+	var.wheel_outer_radius = 180  # Outer visible and clickable radius, pixels.
+	var.placeholder_color = 'darkgrey'  # Color of unoccupied locations and initial probe.
+	# Color space: retain the previous experiment's CIELAB lightness, chroma and Apple RGB.
+	# Change rgb_space to 'sRGB' if desired; this will change the actual stimulus colors.
+	var.lab_lightness = 70
+	var.lab_chroma = 38
+	var.rgb_space = 'AppleRGB'
+	if var.rgb_space not in ('AppleRGB', 'sRGB'):
+	    raise ValueError('rgb_space must be AppleRGB or sRGB')
+	rgb_class = color_objects.AppleRGBColor if var.rgb_space == 'AppleRGB' else color_objects.sRGBColor
+	if not 0 <= var.lab_lightness <= 100 or var.lab_chroma < 0:
+	    raise ValueError('Invalid CIELAB lightness or chroma')
+	if not 1 <= var.NumberOfPlaceHolders <= 360 or var.circRad <= 0 or var.circleradious <= 0:
+	    raise ValueError('Invalid placeholder geometry')
+	if not var.circleradious + var.circRad < var.wheel_inner_radius < var.wheel_outer_radius:
+	    raise ValueError('The response wheel must be outside the memory items')
+	if var.wheel_outer_radius + 65 >= min(int(var.width), int(var.height))/2:
+	    raise ValueError('Response wheel or instruction labels will not fit on screen')
+	if not 0 <= var.fixation_jitter_min_ms <= var.fixation_jitter_max_ms or var.mouse_poll_ms <= 0 or var.response_timeout_ms < 0:
+	    raise ValueError('Invalid timing parameters')
+	if any(t < 0 for t in (var.initial_fixation_ms, var.postresponse_blank_ms, var.trial_feedback_ms, var.intertrial_interval_ms)):
+	    raise ValueError('Display intervals must not be negative')
+	# Build the single master lookup table: one RGB triplet for each integer CIELAB angle.
+	# Check the converted RGB components before generating the hex lookup.
+	color_lookup = []
+	for degree in range(360):
+	    theta = math.radians(degree)
+	    rgb = color_conversions.convert_color(
+	        color_objects.LabColor(var.lab_lightness, var.lab_chroma*math.cos(theta), var.lab_chroma*math.sin(theta)), rgb_class)
+	    if any(not 0 <= c <= 1 for c in rgb.get_value_tuple()):
+	        raise ValueError('Color outside RGB gamut at angle %d; reduce CIELAB chroma' % degree)
+	    color_lookup.append(rgb.get_rgb_hex())
+	# RGB array used by the generated wheel; exact same 8-bit triplets as memory items.
+	wheel_palette = np.array([[int(h[i:i+2], 16) for i in (1,3,5)] for h in color_lookup], dtype=np.uint8)
+	# Nearest integer angle index, wrapping at 360. Keep continuous angle for error analysis.
+	def color_index(angle):
+	    return int(math.floor(angle + 0.5)) % 360
+	def rgb_for_angle(angle):
+	    return color_lookup[color_index(angle)]
+	# Screen coordinates: x increases rightwards and y downwards. Angle zero is at bottom.
+	# Both wheel rendering and mouse response use the same convention and rotation sign.
+	def wheel_angle(x, y, rotation):
+	    return (math.degrees(math.atan2(x, y)) + rotation) % 360
+	def inside_wheel(x, y):
+	    return var.wheel_inner_radius <= math.hypot(x, y) <= var.wheel_outer_radius
+	# Precompute the wheel geometry once. An even-sized bitmap has its center between pixels.
+	# Generated wheel images are cached only for the current session and are never in the file pool.
+	wheel_size = 2 * (int(math.ceil(var.wheel_outer_radius)) + 1)
+	wheel_axis = np.arange(wheel_size, dtype=float) - (wheel_size - 1)/2
+	wheel_x, wheel_y = np.meshgrid(wheel_axis, wheel_axis)
+	wheel_radius = np.hypot(wheel_x, wheel_y)
+	wheel_mask = (wheel_radius >= var.wheel_inner_radius) & (wheel_radius <= var.wheel_outer_radius)
+	wheel_base_indices = np.floor(np.degrees(np.arctan2(wheel_x, wheel_y)) + 0.5).astype(int) % 360
+	wheel_tempdir = tempfile.TemporaryDirectory(prefix='wm_colorwheel_')
+	wheel_cache = {}
+	# Generate the exact rotated wheel on demand in trial preparation, never in response polling.
+	# Using integer angle rotation avoids backend-specific image rotation and interpolation signs.
+	def wheel_path(rotation):
+	    rotation = int(rotation) % 360
+	    if rotation not in wheel_cache:
+	        rgba = np.zeros((wheel_size, wheel_size, 4), dtype=np.uint8)
+	        rgba[wheel_mask, :3] = wheel_palette[(wheel_base_indices[wheel_mask] + rotation) % 360]
+	        rgba[wheel_mask, 3] = 255
+	        path = os.path.join(wheel_tempdir.name, 'wheel_%03d.png' % rotation)
+	        PILImage.fromarray(rgba).save(path)
+	        wheel_cache[rotation] = path
+	    return wheel_cache[rotation]
+	# Phase state and feedback history; block sizes are taken from the actual active loop.
+	var.trialtype = 0  # 0 = practice; 1 = experimental.
+	var.trialnumber = 0  # Trial counter within phase.
+	var.blockno = 1  # Block number within phase.
+	var.trial_in_block = 0  # Trial position in current block.
+	var.block_mean_absolute_error = 'NA'  # Defined on final trial of each block.
+	var.block_performance_score = 'NA'  # Transformed error score; guessing yields 50.
+	var.block_valid_responses = 'NA'  # Number of valid responses in completed block.
+	block_errors = []  # Valid absolute errors for current block.
+	block_history = []  # Mean error per completed block for current phase; None if no responses.
+	# Return a minus b wrapped to the interval from negative 180 to below positive 180 degrees.
+	def signed_angle_difference(a, b):
+	    return (a - b + 180) % 360 - 180
+	# Read an optional randomization column; missing or placeholder values return None.
+	def optional_color_value(name):
+	    if not var.has(name):
+	        return None
+	    # Retrieve the current value of the named OpenSesame variable.
+	    value = var.get(name)
+	    if value is None or str(value).strip().lower() in ('', 'na', 'nan', 'none', 'random'):
+	        return None
+	    return value
+	# Convert a requested distance into a finite numeric value between 0 and 180 degrees.
+	def parse_distance(value, name):
+	    try:
+	        # Numeric representation of the requested angular distance.
+	        number = float(value)
+	    except (ValueError, TypeError):
+	        raise ValueError(name + ' must be a number in degrees')
+	    if not math.isfinite(number) or not 0 <= number <= 180:
+	        raise ValueError(name + ' must be between 0 and 180 degrees')
+	    return number
+	# Return n distinct integer color angles and the effective sampling settings.
+	def sample_memory_colors(n):
+	    # Distinct integer CIELAB angles. A scalar fixed distance constrains
+	    # nontarget 1; a semicolon-separated list constrains each nontarget.
+	    # Requested fixed target distance; one scalar constrains nontarget 1, or use semicolon
+	    # separated distances for all nontargets.
+	    fixed_raw = optional_color_value('fixed_target_distance')
+	    # Requested minimum distance of every nontarget from the target, in degrees.
+	    lo_raw = optional_color_value('min_target_distance')
+	    # Requested maximum distance of every nontarget from the target, in degrees.
+	    hi_raw = optional_color_value('max_target_distance')
+	    # Requested minimum absolute circular distance between any two memory items, in degrees.
+	    pair_raw = optional_color_value('minimum_color_distance')
+	    # Effective lower target distance bound (0 if unspecified).
+	    lo = 0 if lo_raw is None else parse_distance(lo_raw, 'min_target_distance')
+	    # Effective upper target distance bound (180 if unspecified).
+	    hi = 180 if hi_raw is None else parse_distance(hi_raw, 'max_target_distance')
+	    # Effective minimum pairwise distance (0 if unspecified; colors still must be distinct).
+	    pair_min = 0 if pair_raw is None else parse_distance(pair_raw, 'minimum_color_distance')
+	    # A singleton has no nontarget; reject a requested fixed distance.
+	    if n == 1 and fixed_raw is not None:
+	        raise ValueError('Fixed target distance requires at least two items')
+	    # Reject inverted target distance ranges.
+	    if lo > hi:
+	        raise ValueError('min_target_distance exceeds max_target_distance')
+	    # Reject pairwise separations that cannot fit n items around a 360 degree circle.
+	    if n > 1 and math.ceil(pair_min) * n > 360:
+	        raise ValueError('minimum_color_distance is infeasible for this set size')
+	    # List of exact target relative distances requested by the current trial.
+	    fixed = []
+	    if fixed_raw is not None:
+	        # Parse the semicolon separated fixed distances into numbers.
+	        fixed = [parse_distance(v.strip(), 'fixed_target_distance')
+	                 for v in str(fixed_raw).split(';')]
+	        # Allow either one fixed distance or one for every nontarget.
+	        if len(fixed) not in (1, n-1):
+	            raise ValueError('Use one fixed_target_distance or one per nontarget, separated by semicolons')
+	        # Validate that exact distances are positive integers compatible with all other
+	        # restrictions.
+	        if any(d != int(d) or d == 0 or not lo <= d <= hi or d < pair_min for d in fixed):
+	            raise ValueError('Fixed target distances must be positive integer degrees and compatible with other constraints')
+	    # Metadata dictionary logged on every trial: sampling mode, requested exact distances and
+	    # effective bounds.
+	    settings = {
+	        'color_sampling_mode': 'fixed' if fixed else ('constrained' if any(v is not None for v in (lo_raw, hi_raw, pair_raw)) else 'random'),
+	        'requested_fixed_target_distances': ';'.join(str(int(d)) for d in fixed) if fixed else 'NA',
+	        'effective_min_target_distance': lo,
+	        'effective_max_target_distance': hi,
+	        'effective_minimum_color_distance': pair_min,
+	    }
+	    # If no constraints apply, sample n distinct angles uniformly without replacement.
+	    if not fixed and lo == 0 and hi == 180 and pair_min == 0:
+	        return stim_rng.sample(range(360), n), settings
+	    # Sample the absolute target angle uniformly after solving the relative
+	    # geometry. Search randomized candidate orders, with forward checking.
+	    # Return the unsigned shortest circular distance between two angles.
+	    def distance(a, b):
+	        return abs(signed_angle_difference(a, b))
+	    # Candidate relative angles for each nontarget, treating the target as angle 0
+	    # temporarily.
+	    domains = []
+	    # Create candidates for each nontarget under its target relative restrictions.
+	    for i in range(n-1):
+	        # Possible integer angles satisfying target bounds, pairwise minimum relative to
+	        # target and any exact distance.
+	        candidates = [a for a in range(1, 360)
+	                      if lo <= distance(a, 0) <= hi and distance(a, 0) >= pair_min
+	                      and (i >= len(fixed) or distance(a, 0) == fixed[i])]
+	        domains.append(candidates)
+	    # Counter of candidate assignments attempted by the constraint solver.
+	    nodes = 0
+	    # Recursively assign distinct candidate angles using forward checking; not uniform over
+	    # all feasible configurations.
+	    def solve(remaining, selected):
+	        # Share the search counter across recursive calls.
+	        nonlocal nodes
+	        # Return selected angles when every nontarget has been assigned.
+	        if not remaining:
+	            return selected
+	        # Choose the most constrained unassigned nontarget first.
+	        i = min(remaining, key=lambda j: len(remaining[j]))
+	        # Copy and shuffle that nontarget's available candidate angles.
+	        choices = remaining[i][:]
+	        stim_rng.shuffle(choices)
+	        # Try each possible relative angle until a valid configuration is found.
+	        for a in choices:
+	            # Increment the search effort counter.
+	            nodes += 1
+	            # Stop the search with an error rather than allowing an excessively long trial
+	            # preparation.
+	            if nodes > 100000:
+	                raise ValueError('Color constraint search limit reached; relax the constraints')
+	            # Remove incompatible angles from all remaining nontarget candidate lists.
+	            next_domains = {j: [b for b in domain if b != a and distance(a,b) >= pair_min]
+	                            for j,domain in remaining.items() if j != i}
+	            # Backtrack if another nontarget has no valid candidates remaining.
+	            if any(not domain for domain in next_domains.values()):
+	                continue
+	            # Recursively try to complete the configuration with the current assignment.
+	            result = solve(next_domains, dict(selected, **{str(i): a}))
+	            if result is not None:
+	                return result
+	        return None
+	    # Start constraint solving with all candidate lists and no assigned nontargets.
+	    selected = solve(dict(enumerate(domains)), {})
+	    # Report that the requested constraints cannot be satisfied by distinct colors.
+	    if selected is None:
+	        raise ValueError('No distinct colors satisfy the requested target and pairwise distances')
+	    # Uniformly sample the absolute target angle after relative geometry is established.
+	    target = stim_rng.randrange(360)
+	    # Rotate the relative configuration by the random target angle; wrap all angles to 0
+	    # through 359 degrees.
+	    return [target] + [(target + selected[str(i)]) % 360 for i in range(n-1)], settings
+	__end__
+
+define inline_script blockfeedback
+	set description "Executes Python code"
+	___run__
+	# Summarize completed blocks using valid responses only; do not impute missing errors.
+	if var.trial_in_block == var.number_trials_block:
+	    var.block_valid_responses = len(block_errors)
+	    mean_error = sum(block_errors)/len(block_errors) if block_errors else None
+	    var.block_mean_absolute_error = mean_error if mean_error is not None else 'NA'
+	    var.block_performance_score = 100*(1-mean_error/180) if mean_error is not None else 'NA'
+	    block_history.append(mean_error)
+	    # The practice decision is made before the final trial is logged.
+	    if var.trialtype == 0:
+	        var.practice_final_mean_error = var.block_mean_absolute_error
+	        var.practice_passed = int(mean_error is not None and
+	                                  mean_error <= var.practice_pass_error_deg and
+	                                  var.block_valid_responses == var.number_trials_block)
+	        var.practice_block_history = ';'.join('NA' if v is None else f'{v:.4f}' for v in block_history)
+	    block_errors.clear()
+	else:
+	    var.block_valid_responses = 'NA'
+	    var.block_mean_absolute_error = 'NA'
+	    var.block_performance_score = 'NA'
+	__end__
+	set _prepare ""
+
+define sequence experiment
+	set flush_keyboard yes
+	set description "Runs a number of items in sequence"
+	run welcome always
+	run Variables always
+	run Demographics always
+	run CanvasCreate always
+	run GuidedTutorial always
+	run PracticeTrialsStart always
+	run RepeatPractice always
+	run VariableReset always
+	run StartExperimentalTrials always
+	run ExperimentalBlocks always
+	run EndExperiment always
+
+define loop practicetrials
+	set source table
+	set repeat 3
+	set order random
+	set description "Repeatedly runs another item"
+	set cycles 4
+	set continuous no
+	set break_if_on_first yes
+	set break_if False
+	setcycle 0 set_size 2
+	setcycle 0 retention_interval 1000
+	setcycle 1 set_size 2
+	setcycle 1 retention_interval 5000
+	setcycle 2 set_size 4
+	setcycle 2 retention_interval 1000
+	setcycle 3 set_size 4
+	setcycle 3 retention_interval 5000
+	run TrialSequence
+
+define sketchpad welcome
+	set start_response_interval no
+	set reset_variables no
+	set duration keypress
+	set description "Displays stimuli"
+	draw textline center=1 color=white font_bold=no font_family=sans font_italic=no font_size=32 html=yes show_if=always text="Welcome to this experiment! Memorize the colors of the circles. After a short or long delay, use the color wheel to reproduce the color at the probed location.<br /><br /><br /> Press a key to start the experiment. " x=0 y=0 z_index=0
+
